@@ -109,14 +109,35 @@ final class CalendarImporter: NSObject, EKEventEditViewDelegate {
     static let shared = CalendarImporter()
     private let store = EKEventStore()
     private var isWarm = false
+    private var warmWindow: UIWindow?
 
-    /// 앱이 뜬 뒤 한 번: 일정 편집 화면을 미리 만들어 둔다 (처음 띄울 때 원격 화면을 붙이느라 1~2초 빈 화면이 생김)
+    /// 앱이 뜬 뒤 한 번: 일정 편집 화면을 앱 창 뒤의 안 보이는 창에 잠깐 붙였다 뗀다.
+    /// 이 화면은 iOS 의 다른 프로세스가 그려서, 처음 창에 붙을 때 그 프로세스와 연결하느라 2~3초 하얗게 빈다.
+    /// loadViewIfNeeded 만으로는 연결되지 않고 실제 창에 붙어야 연결된다 (두 번째부터는 바로 그려짐).
     func warmUp() {
-        guard !isWarm else { return }
+        guard !isWarm,
+              let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else { return }
         isWarm = true
         let editor = EKEventEditViewController()
         editor.eventStore = store
-        editor.loadViewIfNeeded()
+        // 제목이 빈 새 일정이면 제목 칸에 커서가 가서 키보드가 올라온다 → 제목을 채운 일정으로 데운다 (저장은 안 함)
+        let placeholder = EKEvent(eventStore: store)
+        placeholder.title = "-"
+        placeholder.startDate = Date()
+        placeholder.endDate = Date().addingTimeInterval(3600)
+        editor.event = placeholder
+        let window = UIWindow(windowScene: scene)
+        window.windowLevel = UIWindow.Level(rawValue: UIWindow.Level.normal.rawValue - 1) // 앱 창 뒤 → 보이지 않음
+        window.isUserInteractionEnabled = false
+        window.accessibilityElementsHidden = true // 보이스오버가 읽지 않게
+        window.rootViewController = editor
+        window.isHidden = false // 키 창으로 만들지 않음 (makeKey 안 함)
+        warmWindow = window
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(4))
+            self?.warmWindow?.isHidden = true
+            self?.warmWindow = nil
+        }
     }
 
     func present(_ ics: ICSEvent, from presenter: UIViewController) {
