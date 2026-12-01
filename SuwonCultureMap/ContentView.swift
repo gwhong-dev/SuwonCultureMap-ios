@@ -9,18 +9,35 @@ import SwiftUI
 
 struct ContentView: View {
     @State private var web = WebState()
+    @State private var network = NetworkMonitor()
+    @State private var retryToken = 0
 
     var body: some View {
-        SuwonWebView(url: AppConfig.homeURL) { web = $0 }
+        SuwonWebView(url: AppConfig.homeURL, retryToken: retryToken) { web = $0 }
             .overlay(alignment: .top) {
-                if web.isLoading {
+                if web.isLoading && web.loadError == nil {
                     ProgressView(value: web.progress)
                         .progressViewStyle(.linear)
                 }
             }
+            .overlay {
+                if let error = web.loadError {
+                    LoadErrorView(error: error, isRetrying: web.isLoading) {
+                        retryToken += 1
+                    }
+                    .transition(.opacity)
+                }
+            }
+            .animation(.default, value: web.loadError)
+            // 오프라인 화면이 떠 있을 때 인터넷이 돌아오면 자동으로 다시 연다
+            .onChange(of: network.isConnected) { _, connected in
+                if connected && web.loadError == .offline {
+                    retryToken += 1
+                }
+            }
             // 상태 표시줄 뒤를 웹 바탕색으로 (웹에서 다크 모드를 골라도 맞춰짐)
             .background {
-                Color(uiColor: web.pageBackground ?? .systemBackground)
+                Color(uiColor: web.loadError == nil ? (web.pageBackground ?? .systemBackground) : .systemBackground)
                     .ignoresSafeArea()
             }
     }

@@ -8,6 +8,7 @@
 //  - 위에서 아래로 당기면 새로 고침
 //  - 링크: 우리 사이트는 앱 안, 지도 · 카카오톡 등은 그 앱, 다른 사이트는 앱 안 사파리 창 (LinkRouter)
 //  - 캘린더(.ics) → iOS 일정 추가 화면, 웹의 alert · confirm → iOS 알림창
+//  - 못 열면(오프라인 · 서버 연결 실패) loadError 를 알려 앱이 다시 시도 화면을 띄움
 //
 
 import SafariServices
@@ -20,10 +21,41 @@ struct WebState: Equatable {
     var isLoading = false
     /// 웹 페이지 바탕색 — 상태 표시줄(노치) 뒤를 같은 색으로 칠한다 (웹 다크 모드 따라감)
     var pageBackground: UIColor?
+    /// 페이지를 못 열었을 때 이유 (nil 이면 정상)
+    var loadError: LoadError?
+}
+
+/// 페이지를 못 연 이유
+enum LoadError: Equatable {
+    /// 인터넷 연결 없음 · 끊김 · 시간 초과 등 — 네트워크가 돌아오면 자동으로 다시 시도
+    case offline
+    /// 그 밖의 이유 (서버 · 인증서 등)
+    case other(code: Int)
+
+    /// 오프라인으로 보는 오류 코드 (NSURLError)
+    static func from(_ error: Error) -> LoadError? {
+        let nsError = error as NSError
+        // 사용자가 다른 링크를 눌러 앞 요청이 취소된 것 · 앱이 링크를 가로챈 것은 오류가 아님
+        if nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled { return nil }
+        if nsError.domain == "WebKitErrorDomain" && nsError.code == 102 { return nil } // 정책으로 중단(가로챈 링크)
+        if nsError.domain == NSURLErrorDomain {
+            switch nsError.code {
+            case NSURLErrorNotConnectedToInternet, NSURLErrorNetworkConnectionLost,
+                 NSURLErrorTimedOut, NSURLErrorCannotFindHost, NSURLErrorCannotConnectToHost,
+                 NSURLErrorDNSLookupFailed, NSURLErrorDataNotAllowed, NSURLErrorInternationalRoamingOff:
+                return .offline
+            default:
+                break
+            }
+        }
+        return .other(code: nsError.code)
+    }
 }
 
 struct SuwonWebView: UIViewRepresentable {
     let url: URL
+    /// 값이 바뀌면 못 연 페이지를 다시 연다 (다시 시도 버튼 · 네트워크 복구)
+    var retryToken = 0
     var onChange: (WebState) -> Void = { _ in }
 
     func makeCoordinator() -> Coordinator {
@@ -49,26 +81,36 @@ struct SuwonWebView: UIViewRepresentable {
         )
         webView.scrollView.refreshControl = refreshControl
 
-        context.coordinator.attach(to: webView)
+        context.coordinator.attach(to: webView, homeURL: url)
         webView.load(URLRequest(url: url))
         return webView
     }
 
     func updateUIView(_ webView: WKWebView, context: Context) {
         context.coordinator.onChange = onChange
+        if context.coordinator.retryToken != retryToken {
+            context.coordinator.retryToken = retryToken
+            context.coordinator.retry()
+        }
     }
 
     final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
         var onChange: (WebState) -> Void
         private weak var webView: WKWebView?
         private var observations: [NSKeyValueObservation] = []
+        private var homeURL: URL?
+        /// 못 연 주소 — 다시 시도할 때 연다
+        private var failedURL: URL?
+        private var loadError: LoadError?
+        var retryToken = 0
 
         init(onChange: @escaping (WebState) -> Void) {
             self.onChange = onChange
         }
 
-        func attach(to webView: WKWebView) {
+        func attach(to webView: WKWebView, homeURL: URL) {
             self.webView = webView
+            self.homeURL = homeURL
             observations = [
                 webView.observe(\.estimatedProgress) { [weak self] _, _ in
                     MainActor.assumeIsolated { self?.reportState() }
@@ -87,8 +129,23 @@ struct SuwonWebView: UIViewRepresentable {
             onChange(WebState(
                 progress: webView.estimatedProgress,
                 isLoading: webView.isLoading,
-                pageBackground: webView.underPageBackgroundColor
+                pageBackground: webView.underPageBackgroundColor,
+                loadError: loadError
             ))
+        }
+
+        /// 못 연 페이지(없으면 처음 화면)를 다시 연다
+        func retry() {
+            guard let webView else { return }
+            if let target = failedURL ?? webView.url ?? homeURL {
+                webView.load(URLRequest(url: target))
+            }
+        }
+
+        private func setLoadError(_ error: LoadError?, failedURL: URL?) {
+            loadError = error
+            self.failedURL = error == nil ? nil : failedURL
+            reportState()
         }
 
         @objc func handleRefresh(_ sender: UIRefreshControl) {
@@ -189,16 +246,30 @@ struct SuwonWebView: UIViewRepresentable {
 
         // MARK: - 로딩 끝
 
+        func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+            // 새 페이지가 그려지기 시작하면 오류 화면을 걷는다
+            if loadError != nil { setLoadError(nil, failedURL: nil) }
+        }
+
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             endRefreshing()
         }
 
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
             endRefreshing()
+            // 이미 그려진 페이지의 나머지 로딩 실패 — 화면은 남아 있으니 오류 화면을 띄우지 않는다
         }
 
         func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
             endRefreshing()
+            guard let kind = LoadError.from(error) else { return }
+            let failingURL = (error as NSError).userInfo[NSURLErrorFailingURLErrorKey] as? URL
+            setLoadError(kind, failedURL: failingURL ?? webView.url)
+        }
+
+        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+            // 메모리 부족 등으로 웹 화면 프로세스가 죽으면 흰 화면만 남는다 → 같은 주소를 다시 연다
+            webView.reload()
         }
 
         // MARK: - 웹의 alert · confirm · prompt → iOS 알림창 (웹뷰는 기본으로 아무것도 안 띄움)
