@@ -108,6 +108,16 @@ enum ICSParser {
 final class CalendarImporter: NSObject, EKEventEditViewDelegate {
     static let shared = CalendarImporter()
     private let store = EKEventStore()
+    private var isWarm = false
+
+    /// 앱이 뜬 뒤 한 번: 일정 편집 화면을 미리 만들어 둔다 (처음 띄울 때 원격 화면을 붙이느라 1~2초 빈 화면이 생김)
+    func warmUp() {
+        guard !isWarm else { return }
+        isWarm = true
+        let editor = EKEventEditViewController()
+        editor.eventStore = store
+        editor.loadViewIfNeeded()
+    }
 
     func present(_ ics: ICSEvent, from presenter: UIViewController) {
         let event = EKEvent(eventStore: store)

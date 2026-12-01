@@ -29,7 +29,9 @@ struct WebState: Equatable {
 enum LoadError: Equatable {
     /// 인터넷 연결 없음 · 끊김 · 시간 초과 등 — 네트워크가 돌아오면 자동으로 다시 시도
     case offline
-    /// 그 밖의 이유 (서버 · 인증서 등)
+    /// 서버가 오류(5xx)를 돌려줌 — 점검 · 배포 중일 수 있음
+    case server(status: Int)
+    /// 그 밖의 이유 (인증서 등)
     case other(code: Int)
 
     /// 오프라인으로 보는 오류 코드 (NSURLError)
@@ -50,6 +52,13 @@ enum LoadError: Equatable {
         }
         return .other(code: nsError.code)
     }
+
+    /// 우리 사이트 화면이 서버 오류(5xx)면 오류로 본다. 4xx(없는 페이지 등)는 웹이 보여 주는 안내를 그대로 둔다
+    static func from(httpStatus: Int, url: URL?) -> LoadError? {
+        guard (500...599).contains(httpStatus),
+              let host = url?.host?.lowercased(), AppConfig.appHosts.contains(host) else { return nil }
+        return .server(status: httpStatus)
+    }
 }
 
 struct SuwonWebView: UIViewRepresentable {
@@ -65,6 +74,11 @@ struct SuwonWebView: UIViewRepresentable {
     func makeUIView(context: Context) -> WKWebView {
         let configuration = WKWebViewConfiguration()
         configuration.allowsInlineMediaPlayback = true
+        // navigator.share → iOS 기본 공유 창
+        configuration.userContentController.addUserScript(NativeShare.userScript)
+        configuration.userContentController.addScriptMessageHandler(
+            context.coordinator.shareHandler, contentWorld: .page, name: NativeShare.handlerName
+        )
         let webView = WKWebView(frame: .zero, configuration: configuration)
         webView.allowsBackForwardNavigationGestures = true
         webView.navigationDelegate = context.coordinator
@@ -103,6 +117,9 @@ struct SuwonWebView: UIViewRepresentable {
         private var failedURL: URL?
         private var loadError: LoadError?
         var retryToken = 0
+        let shareHandler = NativeShareHandler()
+        /// 캘린더 파일을 받는 동안 띄우는 표시 (일정 화면이 뜨기 전 빈 틈)
+        private var calendarSpinner: UIActivityIndicatorView?
 
         init(onChange: @escaping (WebState) -> Void) {
             self.onChange = onChange
@@ -111,6 +128,7 @@ struct SuwonWebView: UIViewRepresentable {
         func attach(to webView: WKWebView, homeURL: URL) {
             self.webView = webView
             self.homeURL = homeURL
+            shareHandler.webView = webView
             observations = [
                 webView.observe(\.estimatedProgress) { [weak self] _, _ in
                     MainActor.assumeIsolated { self?.reportState() }
@@ -169,6 +187,7 @@ struct SuwonWebView: UIViewRepresentable {
             }
             // targetFrame 이 없으면 새 창(target=_blank) — 화면 전체 이동으로 본다
             let isMainFrame = navigationAction.targetFrame?.isMainFrame ?? true
+            if isMainFrame { lastMainFrameMethod = navigationAction.request.httpMethod ?? "GET" }
             let action = LinkRouter.action(for: url, isMainFrame: isMainFrame)
             if action == .allow {
                 decisionHandler(.allow)
@@ -176,6 +195,35 @@ struct SuwonWebView: UIViewRepresentable {
                 decisionHandler(.cancel)
                 perform(action, from: webView)
             }
+        }
+
+        /// 마지막 화면 이동의 HTTP 방식 (5xx 화면은 GET 일 때만)
+        private var lastMainFrameMethod = "GET"
+        /// .ics 받기: 전체 15초 제한 (조금씩 흘려 보내는 서버에도 로딩 표시가 끝나게)
+        private static let calendarSession: URLSession = {
+            let config = URLSessionConfiguration.default
+            config.timeoutIntervalForRequest = 15
+            config.timeoutIntervalForResource = 15
+            return URLSession(configuration: config)
+        }()
+
+        /// 우리 사이트가 서버 오류(5xx)를 돌려주면 웹 오류 문서 대신 앱의 "다시 시도" 화면
+        func webView(
+            _ webView: WKWebView,
+            decidePolicyFor navigationResponse: WKNavigationResponse,
+            decisionHandler: @escaping @MainActor (WKNavigationResponsePolicy) -> Void
+        ) {
+            // GET 만: 폼 전송(POST) 오류는 웹 화면 그대로 (다시 시도가 GET 으로 바뀌면 안 되므로)
+            if navigationResponse.isForMainFrame,
+               lastMainFrameMethod.uppercased() == "GET",
+               let response = navigationResponse.response as? HTTPURLResponse,
+               let kind = LoadError.from(httpStatus: response.statusCode, url: response.url) {
+                decisionHandler(.cancel) // 취소 → didFailProvisionalNavigation(102) 는 무시됨
+                endRefreshing()
+                setLoadError(kind, failedURL: response.url)
+                return
+            }
+            decisionHandler(.allow)
         }
 
         /// target=_blank · window.open: 우리 사이트면 지금 화면에서, 아니면 LinkRouter 대로
@@ -223,25 +271,54 @@ struct SuwonWebView: UIViewRepresentable {
         }
 
         private func addToCalendar(_ url: URL, from webView: WKWebView) {
-            Task { @MainActor [weak webView] in
+            guard calendarSpinner == nil else { return } // 받는 중 연타
+            showCalendarSpinner(on: webView)
+            Task { @MainActor [weak self, weak webView] in
+                defer { self?.hideCalendarSpinner() }
                 guard let webView else { return }
-                var request = URLRequest(url: url)
+                var request = URLRequest(url: url, timeoutInterval: 15)
                 let cookies = await webView.configuration.websiteDataStore.httpCookieStore.allCookies()
                 HTTPCookie.requestHeaderFields(with: cookies.filter { url.host?.hasSuffix($0.domain.trimmingCharacters(in: CharacterSet(charactersIn: "."))) ?? false })
                     .forEach { request.setValue($1, forHTTPHeaderField: $0) }
                 do {
-                    let (data, _) = try await URLSession.shared.data(for: request)
+                    let (data, _) = try await Self.calendarSession.data(for: request)
                     guard let text = String(data: data, encoding: .utf8),
                           let event = ICSParser.parseFirstEvent(text) else {
                         throw URLError(.cannotParseResponse)
                     }
+                    self?.hideCalendarSpinner()
                     if let presenter = webView.topPresenter {
                         CalendarImporter.shared.present(event, from: presenter)
                     }
                 } catch {
-                    showAlert(message: "일정을 불러오지 못했어요. 잠시 뒤 다시 시도해 주세요.", from: webView) {}
+                    self?.hideCalendarSpinner()
+                    self?.showAlert(message: "일정을 불러오지 못했어요. 잠시 뒤 다시 시도해 주세요.", from: webView) {}
                 }
             }
+        }
+
+        private func showCalendarSpinner(on webView: WKWebView) {
+            let spinner = UIActivityIndicatorView(style: .large)
+            spinner.color = .white
+            spinner.backgroundColor = UIColor.black.withAlphaComponent(0.55)
+            spinner.layer.cornerRadius = 14
+            spinner.accessibilityLabel = "일정 불러오는 중"
+            spinner.translatesAutoresizingMaskIntoConstraints = false
+            webView.addSubview(spinner)
+            NSLayoutConstraint.activate([
+                spinner.centerXAnchor.constraint(equalTo: webView.centerXAnchor),
+                spinner.centerYAnchor.constraint(equalTo: webView.centerYAnchor),
+                spinner.widthAnchor.constraint(equalToConstant: 88),
+                spinner.heightAnchor.constraint(equalToConstant: 88),
+            ])
+            spinner.startAnimating()
+            UIAccessibility.post(notification: .announcement, argument: "일정 불러오는 중")
+            calendarSpinner = spinner
+        }
+
+        private func hideCalendarSpinner() {
+            calendarSpinner?.removeFromSuperview()
+            calendarSpinner = nil
         }
 
         // MARK: - 로딩 끝
@@ -322,11 +399,3 @@ struct SuwonWebView: UIViewRepresentable {
     }
 }
 
-private extension UIView {
-    /// 지금 맨 위에 떠 있는 화면 (알림창 · 사파리 창을 띄울 곳)
-    var topPresenter: UIViewController? {
-        var top = window?.rootViewController
-        while let presented = top?.presentedViewController { top = presented }
-        return top
-    }
-}

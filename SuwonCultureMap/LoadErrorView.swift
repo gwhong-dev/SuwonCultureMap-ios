@@ -22,9 +22,11 @@ struct LoadErrorView: View {
     }
 
     private var message: String {
-        error == .offline
-            ? "Wi-Fi 나 모바일 데이터를 켜면\n자동으로 다시 열어요."
-            : "잠시 뒤 다시 시도해 주세요."
+        switch error {
+        case .offline: "Wi-Fi 나 모바일 데이터를 켜면\n자동으로 다시 열어요."
+        case .server: "서버를 점검하는 중일 수 있어요.\n잠시 뒤 다시 시도해 주세요."
+        case .other: "잠시 뒤 다시 시도해 주세요."
+        }
     }
 
     var body: some View {
@@ -64,6 +66,10 @@ struct LoadErrorView: View {
     LoadErrorView(error: .offline, isRetrying: false) {}
 }
 
-#Preview("서버") {
+#Preview("서버 오류") {
+    LoadErrorView(error: .server(status: 503), isRetrying: false) {}
+}
+
+#Preview("그 밖") {
     LoadErrorView(error: .other(code: -1202), isRetrying: false) {}
 }

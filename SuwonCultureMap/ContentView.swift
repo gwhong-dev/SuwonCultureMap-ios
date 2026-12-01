@@ -35,6 +35,8 @@ struct ContentView: View {
                     retryToken += 1
                 }
             }
+            // 일정 추가 화면(EventKit)을 미리 데워 처음 열 때의 빈 화면을 줄인다
+            .task { CalendarImporter.shared.warmUp() }
             // 상태 표시줄 뒤를 웹 바탕색으로 (웹에서 다크 모드를 골라도 맞춰짐)
             .background {
                 Color(uiColor: web.loadError == nil ? (web.pageBackground ?? .systemBackground) : .systemBackground)
