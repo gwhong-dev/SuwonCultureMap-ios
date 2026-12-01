@@ -6,24 +6,22 @@
 //
 
 import SwiftUI
-import WebKit
 
 struct ContentView: View {
-    @State private var page = WebPage()
+    @State private var progress = 0.0
+    @State private var isLoading = false
 
     var body: some View {
-        WebView(page)
-            .overlay(alignment: .top) {
-                if page.isLoading {
-                    ProgressView(value: page.estimatedProgress)
-                        .progressViewStyle(.linear)
-                }
+        SuwonWebView(url: AppConfig.homeURL) { progress, isLoading in
+            self.progress = progress
+            self.isLoading = isLoading
+        }
+        .overlay(alignment: .top) {
+            if isLoading {
+                ProgressView(value: progress)
+                    .progressViewStyle(.linear)
             }
-            .onAppear {
-                if page.url == nil {
-                    page.load(URLRequest(url: AppConfig.homeURL))
-                }
-            }
+        }
     }
 }
 
