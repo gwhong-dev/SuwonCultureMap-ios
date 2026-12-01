@@ -8,20 +8,21 @@
 import SwiftUI
 
 struct ContentView: View {
-    @State private var progress = 0.0
-    @State private var isLoading = false
+    @State private var web = WebState()
 
     var body: some View {
-        SuwonWebView(url: AppConfig.homeURL) { progress, isLoading in
-            self.progress = progress
-            self.isLoading = isLoading
-        }
-        .overlay(alignment: .top) {
-            if isLoading {
-                ProgressView(value: progress)
-                    .progressViewStyle(.linear)
+        SuwonWebView(url: AppConfig.homeURL) { web = $0 }
+            .overlay(alignment: .top) {
+                if web.isLoading {
+                    ProgressView(value: web.progress)
+                        .progressViewStyle(.linear)
+                }
             }
-        }
+            // 상태 표시줄 뒤를 웹 바탕색으로 (웹에서 다크 모드를 골라도 맞춰짐)
+            .background {
+                Color(uiColor: web.pageBackground ?? .systemBackground)
+                    .ignoresSafeArea()
+            }
     }
 }
 
