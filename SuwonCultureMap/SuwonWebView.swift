@@ -79,6 +79,10 @@ struct SuwonWebView: UIViewRepresentable {
         configuration.userContentController.addScriptMessageHandler(
             context.coordinator.shareHandler, contentWorld: .page, name: NativeShare.handlerName
         )
+        // 행사 알림 → iOS 로컬 알림 (EventAlert.swift). 이 이름이 있으면 웹이 알림 단추를 보임
+        configuration.userContentController.addScriptMessageHandler(
+            context.coordinator.alertHandler, contentWorld: .page, name: EventAlert.handlerName
+        )
         let webView = WKWebView(frame: .zero, configuration: configuration)
         webView.allowsBackForwardNavigationGestures = true
         webView.navigationDelegate = context.coordinator
@@ -118,6 +122,7 @@ struct SuwonWebView: UIViewRepresentable {
         private var loadError: LoadError?
         var retryToken = 0
         let shareHandler = NativeShareHandler()
+        let alertHandler = EventAlertHandler()
         private let googleSignIn = GoogleSignIn()
         /// 캘린더 파일을 받는 동안 띄우는 표시 (일정 화면이 뜨기 전 빈 틈)
         private var calendarSpinner: UIActivityIndicatorView?
@@ -130,6 +135,10 @@ struct SuwonWebView: UIViewRepresentable {
             self.webView = webView
             self.homeURL = homeURL
             shareHandler.webView = webView
+            // 행사 알림을 누르면 그 행사 주소를 웹뷰에서 엶
+            EventAlertCenter.shared.open = { [weak webView] url in
+                webView?.load(URLRequest(url: url))
+            }
             observations = [
                 webView.observe(\.estimatedProgress) { [weak self] _, _ in
                     MainActor.assumeIsolated { self?.reportState() }
