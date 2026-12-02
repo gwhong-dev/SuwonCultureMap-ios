@@ -21,5 +21,6 @@
 - 대화 길이 상한 20만 토큰: .claude/settings.json 의 CLAUDE_CODE_AUTO_COMPACT_WINDOW 로 자동 요약. 다음 할 일은 요약 전에 PROGRESS.md 에, 결정은 노션 붙여넣기 텍스트로 먼저 준다
 - 주제가 바뀌면 새 세션. 한 세션을 며칠씩 이어 쓰지 않는다. 메인 세션은 15만 토큰을 넘으면 하던 PR 끝에 새 세션으로 넘긴다
 - 새 세션으로 넘길 때: start_session 을 context "fresh" 로 연다 (fork · hand_off 는 대화를 통째로 복사해서 컨텍스트가 안 줄어 쓰지 않는다). 브리프는 PROGRESS.md 내용. 연 직후 detach_session 으로 최상위로 떼어 낸다 (옛 세션이 깨어나 토큰을 쓰거나 함께 보관되지 않게). 80% 경고 훅(.claude/hooks/context-warn.sh)이 이 순서를 알려 준다
+- 세션 시작 컨텍스트를 줄이려고 안 쓰는 도구 서버(브라우저 · iOS 시뮬레이터 · 컴퓨터 사용 · Claude Docs · PDF 뷰어 · visualize)는 .claude/settings.json 의 permissions.deny 로 뺀다. 다시 필요하면 그 줄만 지운다
 - 500줄 넘는 파일은 통째로 읽지 않는다: grep -n 으로 줄을 찾고 그 범위만. diff 는 --stat 먼저. 같은 범위 다시 읽기 금지 (자동 요약 뒤 · 파일 변경 뒤는 예외)
 - 토큰이 많이 든다고 느끼면 짐작하지 말고 photo-video-manager 의 docs/개발-토큰-점검-가이드.md 스크립트로 집계부터 한다
