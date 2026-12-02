@@ -11,9 +11,15 @@ struct ContentView: View {
     @State private var web = WebState()
     @State private var network = NetworkMonitor()
     @State private var retryToken = 0
+    @State private var staleRefreshToken = 0
+    @State private var backgroundedAt: Date?
+    @Environment(\.scenePhase) private var scenePhase
+
+    /// 이만큼 넘게 백그라운드에 있다 돌아오면 행사 정보를 새로 받으려고 조용히 새로 고침
+    private static let staleAfter: TimeInterval = 30 * 60
 
     var body: some View {
-        SuwonWebView(url: AppConfig.homeURL, retryToken: retryToken) { web = $0 }
+        SuwonWebView(url: AppConfig.homeURL, retryToken: retryToken, staleRefreshToken: staleRefreshToken) { web = $0 }
             .overlay(alignment: .top) {
                 if web.isLoading && web.loadError == nil {
                     ProgressView(value: web.progress)
@@ -33,6 +39,20 @@ struct ContentView: View {
             .onChange(of: network.isConnected) { _, connected in
                 if connected && web.loadError == .offline {
                     retryToken += 1
+                }
+            }
+            // 오래(30분+) 백그라운드에 있다 돌아오면 새로 고침 — 어제 화면이 그대로 남아 있지 않게
+            .onChange(of: scenePhase) { _, phase in
+                switch phase {
+                case .background:
+                    backgroundedAt = Date()
+                case .active:
+                    if let since = backgroundedAt, Date().timeIntervalSince(since) > Self.staleAfter {
+                        staleRefreshToken += 1
+                    }
+                    backgroundedAt = nil
+                default:
+                    break
                 }
             }
             // 일정 추가 화면(EventKit)을 미리 데워 처음 열 때의 빈 화면을 줄인다
