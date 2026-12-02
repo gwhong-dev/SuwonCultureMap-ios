@@ -252,8 +252,8 @@ struct SuwonWebView: UIViewRepresentable {
             case .openExternalApp(let url):
                 // 앱이 없으면 열리지 않음 → 웹의 openAppOrWeb 이 잠시 뒤 웹 주소로 넘어감
                 UIApplication.shared.open(url)
-            case .openMap(let url):
-                // 지도 앱이 있으면 앱으로(유니버설 링크), 없으면 앱 안 사파리
+            case .openAppLink(let url):
+                // 지도 앱 · 카카오톡이 있으면 앱으로(유니버설 링크), 없으면 앱 안 사파리
                 UIApplication.shared.open(url, options: [.universalLinksOnly: true]) { [weak self, weak webView] opened in
                     guard !opened, let self, let webView else { return }
                     self.openInAppBrowser(url, from: webView)

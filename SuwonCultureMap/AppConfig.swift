@@ -34,4 +34,10 @@ enum AppConfig {
         "maps.google.com", "maps.app.goo.gl",
         "maps.apple.com",
     ]
+
+    /// 앱을 여는 유니버설 링크 — 카카오 SDK 가 iOS 에서 카카오톡 공유 · 실행을 이 주소로 연다.
+    /// 앱 안 사파리 창은 유니버설 링크로 앱을 못 열어 "카카오톡 설치" 화면이 뜨므로 앱으로 바로 넘긴다
+    static let appLinkHosts: Set<String> = [
+        "talk-apps.kakao.com",
+    ]
 }
