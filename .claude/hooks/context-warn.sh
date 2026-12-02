@@ -29,7 +29,7 @@ else
 fi
 
 if [ "$event" = "UserPromptSubmit" ]; then
-  ctx="[컨텍스트 ${pct}% 경고] 이 요청을 처리하되 새 큰 작업은 시작하지 말 것. 하던 PR 을 마무리(빌드 · PR · 머지)하고, 다음 할 일을 PROGRESS.md 에 적고, '노션 개발 기록에 붙여넣을 텍스트' 블록을 준 뒤, 사용자에게 새 세션으로 넘기자고 한 줄로 알린다."
+  ctx="[컨텍스트 ${pct}% 경고] 이 요청을 처리하되 새 큰 작업은 시작하지 말 것. 하던 PR 을 마무리(빌드 · PR · 머지)하고, 다음 할 일을 PROGRESS.md 에 적고, '노션 개발 기록에 붙여넣을 텍스트' 블록을 준 뒤, 새 세션을 start_session(context \"fresh\", 브리프=PROGRESS.md 내용)으로 열고 바로 detach_session 으로 최상위로 떼어 낸다. fork · hand_off_to_session 은 대화를 복사해서 쓰지 않는다."
   jq -n --arg m "$msg" --arg c "$ctx" \
     '{systemMessage:$m, hookSpecificOutput:{hookEventName:"UserPromptSubmit", additionalContext:$c}}'
 else
