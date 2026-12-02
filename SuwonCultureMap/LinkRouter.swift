@@ -12,8 +12,8 @@ enum LinkAction: Equatable {
     case allow
     /// 캘린더 파일(.ics) → iOS "일정 추가" 화면
     case addToCalendar(URL)
-    /// 지도 앱 (카카오맵 · 네이버 지도 · 구글 지도 앱이 있으면 그 앱, 없으면 앱 안 사파리)
-    case openMap(URL)
+    /// 앱이 있으면 그 앱, 없으면 앱 안 사파리 (지도 · 카카오톡 공유 같은 유니버설 링크)
+    case openAppLink(URL)
     /// 다른 사이트 → 앱 안 사파리 창 (닫으면 바로 앱으로 돌아옴)
     case openInAppBrowser(URL)
     /// 앱 주소(kakaomap:// · kakaolink:// · tel: · mailto: 등) → 그 앱
@@ -53,7 +53,7 @@ enum LinkRouter {
 
         if AppConfig.loginHosts.contains(host) { return .allow }
 
-        if isMapURL(url) { return .openMap(url) }
+        if isMapURL(url) || AppConfig.appLinkHosts.contains(host) { return .openAppLink(url) }
 
         return .openInAppBrowser(url)
     }
