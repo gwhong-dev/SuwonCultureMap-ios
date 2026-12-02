@@ -1,5 +1,21 @@
 {
   "env": {
     "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "200000"
+  },
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          { "type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/context-warn.sh 2>/dev/null || true", "timeout": 10 }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          { "type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/context-warn.sh 2>/dev/null || true", "timeout": 10 }
+        ]
+      }
+    ]
   }
 }
