@@ -18,6 +18,10 @@ enum LinkAction: Equatable {
     case openInAppBrowser(URL)
     /// 앱 주소(kakaomap:// · kakaolink:// · tel: · mailto: 등) → 그 앱
     case openExternalApp(URL)
+    /// 구글 로그인 시작 → iOS 로그인 창 (구글이 웹뷰 안 로그인을 막아서, GoogleSignIn)
+    case googleSignIn(URL)
+    /// 마이페이지 "구글 연동" — 로그인 창은 웹뷰 로그인 상태를 몰라 연동을 못 함 → 안내만
+    case googleLinkUnsupported
 }
 
 enum LinkRouter {
@@ -36,6 +40,11 @@ enum LinkRouter {
 
         if AppConfig.appHosts.contains(host) {
             if url.path.lowercased().hasSuffix(".ics") { return .addToCalendar(url) }
+            if url.path == "/api/auth/google/login" {
+                let linking = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+                    .queryItems?.contains { $0.name == "link" && $0.value == "1" } ?? false
+                return linking ? .googleLinkUnsupported : .googleSignIn(url)
+            }
             return .allow
         }
 
