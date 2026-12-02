@@ -61,12 +61,32 @@ enum LoadError: Equatable {
     }
 }
 
+extension DynamicTypeSize {
+    /// 아이폰 설정 > 디스플레이 및 밝기 > 텍스트 크기 → 웹 화면 확대 비율 (기본 '크게' = 100%).
+    /// 웹은 글자를 px 로 정해 두어 글자만 키우면 칸에서 넘칠 수 있어 화면 전체를 확대한다.
+    /// 확대하면 웹이 보는 화면 폭이 그만큼 좁아지므로(390pt ÷ 1.3 ≈ 300px) 손쉬운 사용의 더 큰 크기도 130% 에서 멈춘다
+    var webPageZoom: CGFloat {
+        switch self {
+        case .xSmall: 0.85
+        case .small: 0.9
+        case .medium: 0.95
+        case .large: 1
+        case .xLarge: 1.1
+        case .xxLarge: 1.2
+        case .xxxLarge: 1.25
+        default: 1.3 // 손쉬운 사용 크기 (accessibility1~5)
+        }
+    }
+}
+
 struct SuwonWebView: UIViewRepresentable {
     let url: URL
     /// 값이 바뀌면 못 연 페이지를 다시 연다 (다시 시도 버튼 · 네트워크 복구)
     var retryToken = 0
     /// 값이 바뀌면 오래 묵은 화면을 새로 고친다 (백그라운드에서 오래 있다 돌아옴)
     var staleRefreshToken = 0
+    /// 아이폰 설정의 글자 크기 → 웹 화면 확대 비율 (DynamicTypeSize.webPageZoom)
+    var pageZoom: CGFloat = 1
     var onChange: (WebState) -> Void = { _ in }
 
     func makeCoordinator() -> Coordinator {
@@ -87,6 +107,7 @@ struct SuwonWebView: UIViewRepresentable {
         )
         let webView = WKWebView(frame: .zero, configuration: configuration)
         webView.allowsBackForwardNavigationGestures = true
+        webView.pageZoom = pageZoom
         webView.navigationDelegate = context.coordinator
         webView.uiDelegate = context.coordinator
         #if DEBUG
@@ -109,6 +130,10 @@ struct SuwonWebView: UIViewRepresentable {
 
     func updateUIView(_ webView: WKWebView, context: Context) {
         context.coordinator.onChange = onChange
+        // 앱을 쓰다가 설정(제어 센터)에서 글자 크기를 바꾸면 바로 따라감
+        if webView.pageZoom != pageZoom {
+            webView.pageZoom = pageZoom
+        }
         if context.coordinator.retryToken != retryToken {
             context.coordinator.retryToken = retryToken
             context.coordinator.retry()

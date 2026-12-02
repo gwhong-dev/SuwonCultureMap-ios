@@ -14,12 +14,14 @@ struct ContentView: View {
     @State private var staleRefreshToken = 0
     @State private var backgroundedAt: Date?
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     /// 이만큼 넘게 백그라운드에 있다 돌아오면 행사 정보를 새로 받으려고 조용히 새로 고침
     private static let staleAfter: TimeInterval = 30 * 60
 
     var body: some View {
-        SuwonWebView(url: AppConfig.homeURL, retryToken: retryToken, staleRefreshToken: staleRefreshToken) { web = $0 }
+        SuwonWebView(url: AppConfig.homeURL, retryToken: retryToken, staleRefreshToken: staleRefreshToken,
+                     pageZoom: dynamicTypeSize.webPageZoom) { web = $0 }
             .overlay(alignment: .top) {
                 if web.isLoading && web.loadError == nil {
                     ProgressView(value: web.progress)
