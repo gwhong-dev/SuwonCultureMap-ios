@@ -118,6 +118,7 @@ struct SuwonWebView: UIViewRepresentable {
         private var loadError: LoadError?
         var retryToken = 0
         let shareHandler = NativeShareHandler()
+        private let googleSignIn = GoogleSignIn()
         /// 캘린더 파일을 받는 동안 띄우는 표시 (일정 화면이 뜨기 전 빈 틈)
         private var calendarSpinner: UIActivityIndicatorView?
 
@@ -261,6 +262,27 @@ struct SuwonWebView: UIViewRepresentable {
                 openInAppBrowser(url, from: webView)
             case .addToCalendar(let url):
                 addToCalendar(url, from: webView)
+            case .googleSignIn(let url):
+                signInWithGoogle(url, from: webView)
+            case .googleLinkUnsupported:
+                showAlert(message: "앱에서는 구글 계정 연동을 할 수 없어요. 사파리에서 suwonbible.com 에 로그인해 연동해 주세요.", from: webView) {}
+            }
+        }
+
+        private func signInWithGoogle(_ loginURL: URL, from webView: WKWebView) {
+            googleSignIn.start(loginURL: loginURL, from: webView.window) { [weak self, weak webView] outcome in
+                guard let self, let webView else { return }
+                switch outcome {
+                case .exchange(let url):
+                    // 토큰 교환 → 서버가 세션을 주고 첫 화면으로 보냄. 앱 표시 헤더는 서버가 요구함(다른 사이트 링크로는 못 붙임)
+                    var request = URLRequest(url: url)
+                    request.setValue("ios", forHTTPHeaderField: "X-Suwon-App")
+                    webView.load(request)
+                case .cancelled:
+                    break
+                case .failed:
+                    self.showAlert(message: "구글 로그인에 실패했어요. 잠시 뒤 다시 시도해 주세요.", from: webView) {}
+                }
             }
         }
 
