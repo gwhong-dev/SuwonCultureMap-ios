@@ -65,6 +65,8 @@ struct SuwonWebView: UIViewRepresentable {
     let url: URL
     /// 값이 바뀌면 못 연 페이지를 다시 연다 (다시 시도 버튼 · 네트워크 복구)
     var retryToken = 0
+    /// 값이 바뀌면 오래 묵은 화면을 새로 고친다 (백그라운드에서 오래 있다 돌아옴)
+    var staleRefreshToken = 0
     var onChange: (WebState) -> Void = { _ in }
 
     func makeCoordinator() -> Coordinator {
@@ -101,6 +103,7 @@ struct SuwonWebView: UIViewRepresentable {
 
         context.coordinator.attach(to: webView, homeURL: url)
         webView.load(URLRequest(url: url))
+        context.coordinator.connectQuickActions() // 첫 화면 요청 뒤에 — 꺼져 있다 빠른 메뉴로 켜진 경우 첫 화면에 이어서 탭을 누름
         return webView
     }
 
@@ -109,6 +112,10 @@ struct SuwonWebView: UIViewRepresentable {
         if context.coordinator.retryToken != retryToken {
             context.coordinator.retryToken = retryToken
             context.coordinator.retry()
+        }
+        if context.coordinator.staleRefreshToken != staleRefreshToken {
+            context.coordinator.staleRefreshToken = staleRefreshToken
+            context.coordinator.refreshIfIdle()
         }
     }
 
@@ -121,6 +128,9 @@ struct SuwonWebView: UIViewRepresentable {
         private var failedURL: URL?
         private var loadError: LoadError?
         var retryToken = 0
+        var staleRefreshToken = 0
+        /// 빠른 메뉴로 누를 탭 — 첫 화면이 다 그려지면 누름 (didFinish)
+        private var pendingTab: String?
         let shareHandler = NativeShareHandler()
         let alertHandler = EventAlertHandler()
         private let googleSignIn = GoogleSignIn()
@@ -174,6 +184,54 @@ struct SuwonWebView: UIViewRepresentable {
             loadError = error
             self.failedURL = error == nil ? nil : failedURL
             reportState()
+        }
+
+        /// 오래 묵은 화면을 새로 고친다. 공유 · 일정 · 사파리 창 등이 떠 있거나 로딩 중 · 우리 사이트 밖이면 그대로 둔다
+        func refreshIfIdle() {
+            guard let webView, !webView.isLoading,
+                  webView.window?.rootViewController?.presentedViewController == nil else { return }
+            if loadError != nil {
+                retry()
+                return
+            }
+            guard let host = webView.url?.host?.lowercased(), AppConfig.appHosts.contains(host) else { return }
+            webView.reload()
+        }
+
+        // MARK: - 홈 화면 빠른 메뉴 (QuickActions.swift)
+
+        func connectQuickActions() {
+            QuickActionCenter.shared.perform = { [weak self] action in
+                self?.runQuickAction(action)
+            }
+        }
+
+        private func runQuickAction(_ action: QuickAction) {
+            guard let webView, let homeURL else { return }
+            // 떠 있는 공유 · 사파리 창 등은 닫고 웹 화면으로
+            webView.window?.rootViewController?.presentedViewController?.dismiss(animated: false)
+
+            guard let tab = action.webTab else {
+                webView.load(URLRequest(url: homeURL.appending(path: "mypage.html")))
+                return
+            }
+            if webView.url == nil || (webView.isLoading && isFirstPage(webView.url)) {
+                // 첫 화면을 여는 중 (꺼져 있다 켜짐) → 다 그려지면 누름
+                pendingTab = tab
+            } else if isFirstPage(webView.url) && loadError == nil {
+                webView.evaluateJavaScript(QuickAction.clickTabScript(tab))
+            } else {
+                // 마이페이지 · 오류 화면 등 → 첫 화면을 열고 누름
+                pendingTab = tab
+                webView.load(URLRequest(url: homeURL))
+            }
+        }
+
+        /// 아래 탭이 있는 웹 첫 화면인가 (/ · /events/번호)
+        private func isFirstPage(_ url: URL?) -> Bool {
+            guard let url, let host = url.host?.lowercased(), AppConfig.appHosts.contains(host) else { return false }
+            let path = url.path
+            return path.isEmpty || path == "/" || path == "/index.html" || path.hasPrefix("/events/")
         }
 
         @objc func handleRefresh(_ sender: UIRefreshControl) {
@@ -361,6 +419,12 @@ struct SuwonWebView: UIViewRepresentable {
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             endRefreshing()
+            if let tab = pendingTab {
+                pendingTab = nil
+                if isFirstPage(webView.url) {
+                    webView.evaluateJavaScript(QuickAction.clickTabScript(tab))
+                }
+            }
         }
 
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {

@@ -2,6 +2,33 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>UIApplicationShortcutItems</key>
+	<array>
+		<dict>
+			<key>UIApplicationShortcutItemType</key>
+			<string>map</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>지도</string>
+			<key>UIApplicationShortcutItemIconSymbolName</key>
+			<string>map</string>
+		</dict>
+		<dict>
+			<key>UIApplicationShortcutItemType</key>
+			<string>fav</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>찜</string>
+			<key>UIApplicationShortcutItemIconSymbolName</key>
+			<string>heart</string>
+		</dict>
+		<dict>
+			<key>UIApplicationShortcutItemType</key>
+			<string>my</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>마이페이지</string>
+			<key>UIApplicationShortcutItemIconSymbolName</key>
+			<string>person.crop.circle</string>
+		</dict>
+	</array>
 	<key>UILaunchScreen</key>
 	<dict>
 		<key>UIColorName</key>
