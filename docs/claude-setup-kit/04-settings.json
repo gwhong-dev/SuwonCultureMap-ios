@@ -1,0 +1,44 @@
+{
+  "language": "korean",
+  "env": {
+    "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "200000"
+  },
+  "enabledPlugins": {
+    "adhd-study-coach@synced": false,
+    "pdf-viewer@synced": false
+  },
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/context-warn.sh 2>/dev/null || true",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/context-warn.sh 2>/dev/null || true",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  },
+  "permissions": {
+    "deny": [
+      "mcp__Claude_Browser",
+      "mcp__Claude_Code_iOS_Simulator",
+      "mcp__computer-use",
+      "mcp__1a59c906-04da-521d-bda7-7f71b9f9e01c",
+      "mcp__plugin_pdf-viewer_pdf",
+      "mcp__visualize"
+    ]
+  }
+}
